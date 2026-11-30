@@ -1,0 +1,259 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RolUsuario {
+  SUPERADMIN
+  ADMIN
+  VIGILANTE
+  RESIDENTE
+}
+
+enum TipoResidente {
+  PROPIETARIO
+  INQUILINO
+}
+
+enum EmpresaMensajeria {
+  AMAZON
+  MERCADOLIBRE
+  DHL
+  ESTAFETA
+  FEDEX
+  PAQUETEXPRESS
+  OTRA
+}
+
+enum EstadoPaquete {
+  PENDIENTE
+  ENTREGADO
+}
+
+enum PrioridadIncidencia {
+  BAJA
+  MEDIA
+  ALTA
+}
+
+enum EstadoIncidencia {
+  NUEVO
+  EN_PROCESO
+  RESUELTO
+}
+
+enum CategoriaComunicado {
+  MANTENIMIENTO
+  COMUNIDAD
+  FINANZAS
+  CONVIVENCIA
+}
+
+enum DestinatarioComunicado {
+  TODOS
+  PROPIETARIOS
+}
+
+enum EstadoCuota {
+  PENDIENTE
+  EN_VALIDACION
+  PAGADO
+}
+
+enum MetodoPago {
+  TRANSFERENCIA
+  EFECTIVO
+  TARJETA
+}
+
+model Condominio {
+  id             String   @id @default(uuid())
+  nombre         String
+  torre          String   @default("Torre A")
+  direccion      String
+  totalUnidades  Int
+  cuotaBase      Decimal  @default(2450.00) @db.Decimal(10, 2)
+  clabePago      String?
+  telefonoCaseta String?
+  activo         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  usuarios      Usuario[]
+  departamentos Departamento[]
+  paquetes      Paquete[]
+  incidencias   Incidencia[]
+  comunicados   Comunicado[]
+  cuotas        PagoCuota[]
+  eventos       Evento[]
+}
+
+model Departamento {
+  id            String   @id @default(uuid())
+  condominioId  String
+  numero        String
+  torre         String   @default("Torre A")
+  piso          Int      @default(1)
+  cajonEstac    String?
+  vehiculoInfo  String?
+  vehiculoPlaca String?
+  createdAt     DateTime @default(now())
+
+  condominio  Condominio   @relation(fields: [condominioId], references: [id], onDelete: Cascade)
+  usuarios    Usuario[]
+  paquetes    Paquete[]
+  incidencias Incidencia[]
+  cuotas      PagoCuota[]
+
+  @@unique([condominioId, torre, numero])
+  @@index([condominioId])
+}
+
+model Usuario {
+  id                 String         @id @default(uuid())
+  condominioId       String
+  departamentoId     String?
+  nombre             String
+  email              String         @unique
+  passwordHash       String
+  telefono           String?
+  rol                RolUsuario     @default(RESIDENTE)
+  tipoResidente      TipoResidente?
+  parentesco         String?        // Titular, Cónyuge, Hijo
+  contactoEmergencia String?
+  telefonoEmergencia String?
+  activo             Boolean        @default(true)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  condominio             Condominio          @relation(fields: [condominioId], references: [id], onDelete: Cascade)
+  departamento           Departamento?       @relation(fields: [departamentoId], references: [id], onDelete: SetNull)
+  paquetesRecibidos      Paquete[]           @relation("DestinatarioPaquete")
+  paquetesRegistrados    Paquete[]           @relation("RegistradorPaquete")
+  incidenciasReportadas  Incidencia[]        @relation("ReportanteIncidencia")
+  comunicadosPublicados  Comunicado[]
+  lecturasComunicados    LecturaComunicado[]
+
+  @@index([condominioId])
+  @@index([departamentoId])
+}
+
+model Paquete {
+  id             String            @id @default(uuid())
+  folio          String            // Ej. PK-1048
+  condominioId   String
+  departamentoId String
+  destinatarioId String
+  registradoPor  String
+  empresa        EmpresaMensajeria
+  codigoPin      String            // PIN de 6 dígitos para entrega en caseta
+  observaciones  String?
+  estado         EstadoPaquete     @default(PENDIENTE)
+  recibidoPor    String?           // Nombre de quien recogió en recepción
+  fechaRecepcion DateTime          @default(now())
+  fechaEntrega   DateTime?
+
+  condominio   Condominio   @relation(fields: [condominioId], references: [id], onDelete: Cascade)
+  departamento Departamento @relation(fields: [departamentoId], references: [id], onDelete: Cascade)
+  destinatario Usuario      @relation("DestinatarioPaquete", fields: [destinatarioId], references: [id])
+  registrador  Usuario      @relation("RegistradorPaquete", fields: [registradoPor], references: [id])
+
+  @@unique([condominioId, folio])
+  @@index([condominioId, estado])
+}
+
+model Incidencia {
+  id             String              @id @default(uuid())
+  folio          String              // Ej. INC-104
+  condominioId   String
+  departamentoId String?
+  reportanteId   String
+  titulo         String
+  categoria      String              // Plomería, Seguridad, Electricidad, etc.
+  ubicacion      String
+  descripcion    String
+  prioridad      PrioridadIncidencia @default(MEDIA)
+  estado         EstadoIncidencia    @default(NUEVO)
+  responsable    String?             // Ej. Roberto Díaz, Pedro Morales
+  evidenciaUrl   String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  condominio   Condominio    @relation(fields: [condominioId], references: [id], onDelete: Cascade)
+  departamento Departamento? @relation(fields: [departamentoId], references: [id], onDelete: SetNull)
+  reportante   Usuario       @relation("ReportanteIncidencia", fields: [reportanteId], references: [id])
+
+  @@unique([condominioId, folio])
+  @@index([condominioId, estado])
+}
+
+model Comunicado {
+  id            String                 @id @default(uuid())
+  condominioId  String
+  autorId       String
+  titulo        String
+  mensaje       String
+  categoria     CategoriaComunicado    @default(COMUNIDAD)
+  destinatarios DestinatarioComunicado @default(TODOS)
+  fijado        Boolean                @default(false)
+  createdAt     DateTime               @default(now())
+
+  condominio Condominio          @relation(fields: [condominioId], references: [id], onDelete: Cascade)
+  autor      Usuario             @relation(fields: [autorId], references: [id])
+  lecturas   LecturaComunicado[]
+
+  @@index([condominioId])
+}
+
+model LecturaComunicado {
+  id           String   @id @default(uuid())
+  comunicadoId String
+  usuarioId    String
+  leidoAt      DateTime @default(now())
+
+  comunicado Comunicado @relation(fields: [comunicadoId], references: [id], onDelete: Cascade)
+  usuario    Usuario    @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([comunicadoId, usuarioId])
+}
+
+model PagoCuota {
+  id               String      @id @default(uuid())
+  condominioId     String
+  departamentoId   String
+  periodo          String      // Formato YYYY-MM (ej. "2026-10")
+  periodoEtiqueta  String      // Ej. "Octubre de 2026"
+  monto            Decimal     @db.Decimal(10, 2)
+  estado           EstadoCuota @default(PENDIENTE)
+  metodoPago       MetodoPago?
+  comprobanteUrl   String?
+  referencia       String?
+  fechaVencimiento DateTime
+  fechaPago        DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  condominio   Condominio   @relation(fields: [condominioId], references: [id], onDelete: Cascade)
+  departamento Departamento @relation(fields: [departamentoId], references: [id], onDelete: Cascade)
+
+  @@unique([condominioId, departamentoId, periodo])
+  @@index([condominioId, periodo])
+}
+
+model Evento {
+  id           String   @id @default(uuid())
+  condominioId String
+  titulo       String
+  descripcion  String
+  ubicacion    String?
+  fechaInicio  DateTime
+  fechaFin     DateTime
+
+  condominio Condominio @relation(fields: [condominioId], references: [id], onDelete: Cascade)
+
+  @@index([condominioId])
+}
